@@ -21,6 +21,65 @@ function favicon () {
   return utils.extractFilename(config.get('application.favicon'))
 }
 
+function isSafeExpression (str: string): boolean {
+  if (str.includes('`')) {
+    return false
+  }
+
+  let inSingleQuote = false
+  let inDoubleQuote = false
+  let escaped = false
+  let cleanStr = ''
+
+  for (let i = 0; i < str.length; i++) {
+    const char = str[i]
+
+    if (escaped) {
+      escaped = false
+      continue
+    }
+
+    if (char === '\\') {
+      escaped = true
+      if (!inSingleQuote && !inDoubleQuote) {
+        return false
+      }
+      continue
+    }
+
+    if (char === "'") {
+      if (!inDoubleQuote) {
+        inSingleQuote = !inSingleQuote
+      }
+      continue
+    }
+
+    if (char === '"') {
+      if (!inSingleQuote) {
+        inDoubleQuote = !inDoubleQuote
+      }
+      continue
+    }
+
+    if (!inSingleQuote && !inDoubleQuote) {
+      cleanStr += char
+    }
+  }
+
+  if (inSingleQuote || inDoubleQuote || escaped) {
+    return false
+  }
+
+  if (/[a-zA-Z_$]/.test(cleanStr)) {
+    return false
+  }
+  if (/[\[\]{}]/.test(cleanStr)) {
+    return false
+  }
+
+  return true
+}
+
 export function getUserProfile () {
   return async (req: Request, res: Response, next: NextFunction) => {
     let template: string
@@ -55,8 +114,8 @@ export function getUserProfile () {
       req.app.locals.abused_ssti_bug = true
       const code = username?.substring(2, username.length - 1)
       try {
-        if (!code) {
-          throw new Error('Username is null')
+        if (!code || !isSafeExpression(code)) {
+          throw new Error('Invalid or unsafe username expression')
         }
         username = eval(code) // eslint-disable-line no-eval
       } catch (err) {
